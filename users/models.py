@@ -16,6 +16,7 @@ class Profile(models.Model):
     timezone = models.CharField(max_length=32, blank=True, default='UTC')
     dark_mode = models.BooleanField(default=False)
     profile_image_base64 = models.TextField(blank=True, null=True)
+    extra_fields = models.JSONField(default=dict, blank=True)  # {"Nationality": "IR", "Passport No": "..."}
 
     def __str__(self):
         return f"Profile for {self.user.username}"

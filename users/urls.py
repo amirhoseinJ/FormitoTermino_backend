@@ -4,7 +4,7 @@ from . import views_events
 from .views import RegisterUserAPI, EmailLoginAPIView, GoogleAuthCodeAPIView, UserProfileAPIView, \
     UserDocumentListCreateView, UserDocumentDetailView, ChatAPIView, FormChatSessionView, FormChatMessageView, \
     ConfirmSessionView, UserDocumentFromLinkView, create_telegram_link, telegram_connection_status, telegram_disconnect, \
-    AiBookingChatAPIView
+    AiBookingChatAPIView, VoiceTranscribeView
 from .views_events import list_events
 from .views_google import google_status, google_start, google_callback, google_disconnect
 from .views_events import create_event
@@ -35,4 +35,5 @@ urlpatterns = [
     path("events/<int:event_id>/", views_events.event_detail),  # PATCH (and also DELETE if you add it)
     path("ai-booking/chat/", AiBookingChatAPIView.as_view(), name="ai_booking_chat"),
     path("events/<int:event_id>/sync-google/", views_events.sync_google_event, name="sync-google-event"),
+    path("voice/", VoiceTranscribeView.as_view(), name="ai_booking_voice"),
 ]

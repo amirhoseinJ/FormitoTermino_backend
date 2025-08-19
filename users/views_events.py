@@ -60,8 +60,8 @@ def create_event(request):
                 "summary": evt.title,
                 "location": evt.location or None,
                 "description": evt.description or None,
-                "start": {"dateTime": datetime.fromisoformat(evt.start.isoformat()).replace(tzinfo=zoneinfo.ZoneInfo(tz)).isoformat(), "timeZone": tz},
-                "end": {"dateTime": datetime.fromisoformat(evt.end.isoformat()).replace(tzinfo=zoneinfo.ZoneInfo(tz)).isoformat(), "timeZone": tz},
+                "start": {"dateTime": datetime.fromisoformat(evt.start).replace(tzinfo=zoneinfo.ZoneInfo(tz)).isoformat(), "timeZone": tz},
+                "end": {"dateTime": datetime.fromisoformat(evt.end).replace(tzinfo=zoneinfo.ZoneInfo(tz)).isoformat(), "timeZone": tz},
             }
 
 

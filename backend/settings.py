@@ -11,7 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 from pathlib import Path
-
+from datetime import timedelta
 from corsheaders.defaults import default_headers
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -61,7 +61,10 @@ REST_FRAMEWORK = {
 
 }
 
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=6000000),   # e.g., 60 minutes
 
+}
 
 
 MIDDLEWARE = [
@@ -180,3 +183,6 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": "INFO"},
 }
 GOOGLE_CAL_REDIRECT_URI = env("GOOGLE_CAL_REDIRECT_URI")
+ASSEMBLYAI_API_KEY = env("ASSEMBLYAI_API_KEY")
+DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024  # 50MB
+FILE_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024

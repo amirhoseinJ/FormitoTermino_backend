@@ -6,7 +6,6 @@ from .serializers import RegisterSerializer
 from django.contrib.auth import authenticate
 from .serializers import UserProfileSerializer
 from rest_framework.generics import RetrieveUpdateAPIView
-import os
 import io
 from django.core.files import File
 from rest_framework import generics, permissions, status
@@ -38,9 +37,6 @@ from .utils import (
 import json
 import re
 from datetime import datetime, timedelta
-from django.conf import settings
-from rest_framework.response import Response
-from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from .models import UserEvent
 import google.genai as genai
@@ -48,7 +44,6 @@ from google.genai import types
 from users.utils import get_user_timezone
 import requests
 from django.contrib.auth.models import User
-from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from rest_framework_simplejwt.tokens import RefreshToken
 from google.oauth2 import id_token as google_id_token
@@ -58,7 +53,14 @@ from pdf2image import convert_from_path
 import pythoncom  # pywin32
 import win32com.client  # type: ignore
 from docx2pdf import convert as docx2pdf_convert  # type: ignore
-
+from tempfile import NamedTemporaryFile
+import os
+from typing import Optional
+from django.conf import settings
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework import status
+import assemblyai as aai
 
 # Register
 
@@ -536,7 +538,7 @@ class ChatAPIView(APIView):
                           "Do not prepend AI: to your messages.:"
                           +"\n" + user_msg],
                 config=types.GenerateContentConfig(
-                    thinking_config=types.ThinkingConfig(thinking_budget=0)
+                    thinking_config=types.ThinkingConfig(thinking_budget=-1)
                 ),
             )
             return Response({"reply": resp.text}, status=200)
@@ -621,7 +623,7 @@ class AiBookingChatAPIView(APIView):
                 model="gemini-2.5-flash",
                 contents=[self.SYSTEM_PROMPT, "\n---\nCONVERSATION:\n", user_msg],
                 config=types.GenerateContentConfig(
-                    thinking_config=types.ThinkingConfig(thinking_budget=0)
+                    thinking_config=types.ThinkingConfig(thinking_budget=-1)
                 ),
             )
             text = resp.text or ""
@@ -1155,3 +1157,187 @@ def telegram_disconnect(request):
     # If you want to delete: qs.delete()
     updated = qs.update(is_verified=False, telegram_user_id=None)
     return Response({"disconnected": True, "updated": updated})
+
+
+# tts
+
+
+# Configure AssemblyAI once
+aai.settings.api_key = settings.ASSEMBLYAI_API_KEY
+
+# Map UI language codes -> AssemblyAI language codes.
+# If a dialect isn't supported by your AssemblyAI plan, we’ll fall back to "en".
+LANG_MAP = {
+    "en": "en",
+    "en_us": "en_us",
+    "en_uk": "en_uk",
+    "en_au": "en_au",
+    "es": "es",
+    "fr": "fr",
+    "de": "de",
+    "it": "it",
+    "pt": "pt",
+    "nl": "nl",
+    "hi": "hi",
+    "ja": "ja",
+    "zh": "zh",
+    "fi": "fi",
+    "ko": "ko",
+    "pl": "pl",
+    "ru": "ru",
+    "tr": "tr",
+    "uk": "uk",
+    "vi": "vi",
+    "af": "af",
+    "sq": "sq",
+    "am": "am",
+    "ar": "ar",
+    "hy": "hy",
+    "as": "as",
+    "az": "az",
+    "ba": "ba",
+    "eu": "eu",
+    "be": "be",
+    "bn": "bn",
+    "bs": "bs",
+    "br": "br",
+    "bg": "bg",
+    "my": "my",
+    "ca": "ca",
+    "hr": "hr",
+    "cs": "cs",
+    "da": "da",
+    "et": "et",
+    "fo": "fo",
+    "gl": "gl",
+    "ka": "ka",
+    "el": "el",
+    "gu": "gu",
+    "ht": "ht",
+    "ha": "ha",
+    "haw": "haw",
+    "he": "he",
+    "hu": "hu",
+    "is": "is",
+    "id": "id",
+    "jw": "jw",
+    "kn": "kn",
+    "kk": "kk",
+    "km": "km",
+    "lo": "lo",
+    "la": "la",
+    "lv": "lv",
+    "ln": "ln",
+    "lt": "lt",
+    "lb": "lb",
+    "mk": "mk",
+    "mg": "mg",
+    "ms": "ms",
+    "ml": "ml",
+    "mt": "mt",
+    "mi": "mi",
+    "mr": "mr",
+    "mn": "mn",
+    "ne": "ne",
+    "no": "no",
+    "nn": "nn",
+    "oc": "oc",
+    "pa": "pa",
+    "ps": "ps",
+    "fa": "fa",
+    "ro": "ro",
+    "sa": "sa",
+    "sr": "sr",
+    "sn": "sn",
+    "sd": "sd",
+    "si": "si",
+    "sk": "sk",
+    "sl": "sl",
+    "so": "so",
+    "su": "su",
+    "sw": "sw",
+    "sv": "sv",
+    "tl": "tl",
+    "tg": "tg",
+    "ta": "ta",
+    "tt": "tt",
+    "te": "te",
+    "th": "th",
+    "bo": "bo",
+    "tk": "tk",
+    "ur": "ur",
+    "uz": "uz",
+    "cy": "cy",
+    "yi": "yi",
+    "yo": "yo",
+}
+
+def map_language(code: Optional[str]) -> str:
+    if not code:
+        return "en"
+    return LANG_MAP.get(code.lower(), "en")
+
+class VoiceTranscribeView(APIView):
+    """
+    POST multipart/form-data with:
+      - audio: the WebM/OGG/WAV/MP3 blob recorded in the UI
+      - language: language code from the UI (e.g., 'en', 'en_uk', 'es', ...)
+    Returns: { "text": "transcribed text" }
+    """
+
+    def post(self, request):
+        if not settings.ASSEMBLYAI_API_KEY:
+            return Response(
+                {"detail": "AssemblyAI API key is not configured."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        audio_file = request.FILES.get("audio")
+        lang_code = map_language(request.POST.get("language", "en"))
+
+        if not audio_file:
+            return Response({"detail": "Missing 'audio' file."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Some browsers label mic blobs as "video/webm"
+        suffix = ".webm"
+        ctype = audio_file.content_type or ""
+        if "ogg" in ctype:
+            suffix = ".ogg"
+        elif "wav" in ctype:
+            suffix = ".wav"
+        elif "mpeg" in ctype or "mp3" in ctype:
+            suffix = ".mp3"
+
+        tmp_path = None
+        try:
+            with NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                for chunk in audio_file.chunks():
+                    tmp.write(chunk)
+                tmp_path = tmp.name
+
+            # Build transcription config.
+
+            config = aai.TranscriptionConfig(
+                speech_model=aai.SpeechModel.best,
+                language_code=lang_code,            # <- pass the code from the UI
+                # language_detection=True,
+            )
+
+            transcript = aai.Transcriber(config=config).transcribe(tmp_path)
+
+            if transcript.status == "error":
+                return Response(
+                    {"detail": f"Transcription failed: {transcript.error}"},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+
+            return Response({"text": transcript.text or ""}, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({"detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass

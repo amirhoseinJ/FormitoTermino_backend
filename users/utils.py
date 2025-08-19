@@ -23,7 +23,7 @@ def get_gemini_form_description(image_path: str) -> str:
             model="gemini-2.5-flash-lite",
             contents=["in short, what is this form for and about.", image_part],
             config=types.GenerateContentConfig(
-                thinking_config=types.ThinkingConfig(thinking_budget=0)
+                thinking_config=types.ThinkingConfig(thinking_budget=-1)
             ),
         )
 
@@ -97,7 +97,8 @@ def get_gemini_schema_from_file(image_path: str) -> dict:
 FIELD_ALIASES = {
     "full name": "fullName",
     "fullname": "fullName",
-    "name": "fullName",
+    "last name": "lastName",
+    "lastname": "lastName",
     "date of birth": "dateOfBirth",
     "dateofbirth": "dateOfBirth",
     "dob": "dateOfBirth",
@@ -115,7 +116,9 @@ FIELD_ALIASES = {
 CANONICAL_KEYS = {
     # Canonical set we will accept/save
     "fullName",
-    "email",  # read-only, but may appear
+    "name",
+    "lastName",
+    "email",  # read-only
     "phone",
     "dateOfBirth",
     "address",
@@ -134,7 +137,7 @@ def canonicalize_key(k: str) -> str:
     low = kk.lower()
     if low in FIELD_ALIASES:
         return FIELD_ALIASES[low]
-    # Convert "zip code" -> "zipCode", etc. (quick camel-case normalizer)
+    # Convert "zip code" -> "zipCode", etc.
     parts = re_split_words(kk)
     candidate = parts[0] + "".join(p.capitalize() for p in parts[1:])
     return candidate
@@ -164,6 +167,10 @@ def prefill_from_user(user, schema: dict) -> dict:
             val = f"{user.first_name} {user.last_name}".strip()
         elif prof and ck == "phone":
             val = prof.phone or ""
+        elif ck == "name":
+            val = f"{user.first_name}".strip()
+        elif ck == "lastName":
+            val = f"{user.last_name}".strip()
         elif prof and ck == "dateOfBirth":
             val = prof.date_of_birth or ""
         elif prof and ck == "address":
@@ -188,7 +195,13 @@ def prefill_from_user(user, schema: dict) -> dict:
         elif ck == "email":
             val = user.email or ""
         else:
-            val = ""
+            try:
+                val = prof.extra_fields.get(k)
+            except Exception:
+                try:
+                    val = prof.extra_fields.get(ck)
+                except Exception:
+                    val = ""
         out[out_key] = val if val is not None else ""
     return out
 
@@ -212,6 +225,16 @@ def save_single_field(user, canonical_key: str, text_value: str):
         user.save()
         return
 
+    if canonical_key == "name":
+        user.first_name = tv
+        user.save()
+        return
+
+    if canonical_key == "lastName":
+        user.last_name = tv
+        user.save()
+        return
+
     if canonical_key == "dark":
         val = tv.lower() in {"true","1","yes","on","enabled"}
         prof.dark_mode = val
@@ -228,9 +251,19 @@ def save_single_field(user, canonical_key: str, text_value: str):
     elif canonical_key == "timezone": prof.timezone = tv
     elif canonical_key == "profileImage": prof.profile_image_base64 = tv
     else:
-        # ignore unknown fields
+        # unknown -> stash in JSON
+        if not hasattr(prof, "extra_fields") or prof.extra_fields is None:
+            prof.extra_fields = {}
+        prof.extra_fields[canonical_key] = tv
+        commit()
         return
-    commit()
+
+
+
+
+
+
+
 
 
 # submit-link
@@ -308,3 +341,7 @@ def get_user_timezone(user) -> str:
         tz = ""
     tz = (tz or getattr(settings, "TIME_ZONE", "") or "UTC").strip()
     return tz
+
+# tts
+
+
